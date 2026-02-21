@@ -1,0 +1,360 @@
+// ShiftPilot - Dienstplan Manager
+// Prisma Schema for Multi-Tenant SaaS Platform (SQLite)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Note: SQLite doesn't support enums, so we use String with validation in code
+// UserRole: ADMIN | EMPLOYEE
+// EmploymentType: VOLLZEIT | TEILZEIT | MINIJOB | WERKSTUDENT
+// RulePriority: HARD | SOFT | WISH
+// RuleScope: GLOBAL | INDIVIDUAL
+// ScheduleStatus: DRAFT | PUBLISHED
+// VacationStatus: PENDING | APPROVED | REJECTED
+
+// ============================================
+// TENANT (Multi-Tenancy)
+// ============================================
+
+model Tenant {
+  id               String   @id @default(cuid())
+  name             String
+  settings         String   @default("{}")
+  subscriptionPlan String   @default("free")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  users        User[]
+  employees    Employee[]
+  departments  Department[]
+  shiftTypes   ShiftType[]
+  schedules    Schedule[]
+  rules        Rule[]
+  logicModules LogicModule[]
+  qualifications Qualification[]
+
+  @@map("tenants")
+}
+
+// ============================================
+// AUTH
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  passwordHash  String?
+  role          String    @default("EMPLOYEE")
+  tenantId      String
+  employeeId    String?   @unique
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id])
+  accounts Account[]
+  sessions Session[]
+
+  // Schedules created by this user
+  createdSchedules Schedule[]
+
+  // Vacation approvals
+  approvedVacations VacationRequest[] @relation("ApprovedBy")
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ============================================
+// ORGANIZATION STRUCTURE
+// ============================================
+
+model Department {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  color     String   @default("#3B82F6")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("departments")
+}
+
+model Qualification {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[] @relation("EmployeeQualifications")
+  shiftTypes ShiftType[] @relation("ShiftTypeRequiredQualifications")
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("qualifications")
+}
+
+// ============================================
+// EMPLOYEE MANAGEMENT
+// ============================================
+
+model Employee {
+  id                    String   @id @default(cuid())
+  tenantId              String
+  departmentId          String?
+  name                  String
+  email                 String
+  phone                 String?
+  employmentType        String   @default("VOLLZEIT")
+  weeklyHours           Float    @default(40)
+  contractStart         DateTime
+  contractEnd           DateTime?
+  color                 String   @default("#3B82F6")
+  requiresShiftRotation Boolean  @default(false) // Wechselschicht-Zulage
+  preferences           String   @default("{}") // JSON für EmployeePreferences
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  department     Department?     @relation(fields: [departmentId], references: [id])
+  qualifications Qualification[] @relation("EmployeeQualifications")
+  user           User?
+  assignments    Assignment[]
+  rules          Rule[]
+  vacationRequests  VacationRequest[]
+  vacationBalances  VacationBalance[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@index([departmentId])
+  @@map("employees")
+}
+
+// ============================================
+// SHIFT TYPES
+// ============================================
+
+model ShiftType {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  startTime   String   // Format: "HH:mm"
+  endTime     String   // Format: "HH:mm"
+  breakMinutes Int     @default(0)
+  color       String   @default("#3B82F6")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  tenant                 Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requiredQualifications Qualification[] @relation("ShiftTypeRequiredQualifications")
+  assignments            Assignment[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("shift_types")
+}
+
+// ============================================
+// SCHEDULES & ASSIGNMENTS
+// ============================================
+
+model Schedule {
+  id          String   @id @default(cuid())
+  tenantId    String
+  periodStart DateTime
+  periodEnd   DateTime
+  status      String   @default("DRAFT")
+  createdById String
+  publishedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User         @relation(fields: [createdById], references: [id])
+  assignments Assignment[]
+
+  @@index([tenantId])
+  @@index([periodStart, periodEnd])
+  @@map("schedules")
+}
+
+model Assignment {
+  id            String   @id @default(cuid())
+  scheduleId    String
+  employeeId    String
+  shiftTypeId   String
+  date          DateTime
+  isManual      Boolean  @default(false)
+  conflictFlags String   @default("[]")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  schedule  Schedule  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  employee  Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  shiftType ShiftType @relation(fields: [shiftTypeId], references: [id])
+
+  @@unique([scheduleId, employeeId, date])
+  @@index([scheduleId])
+  @@index([employeeId])
+  @@index([date])
+  @@map("assignments")
+}
+
+// ============================================
+// RULE SYSTEM
+// ============================================
+
+model Rule {
+  id         String   @id @default(cuid())
+  tenantId   String
+  employeeId String?
+  name       String
+  scope      String   @default("GLOBAL")
+  priority   String   @default("HARD")
+  conditions String   // JSON string
+  actions    String   // JSON string
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([employeeId])
+  @@index([priority])
+  @@map("rules")
+}
+
+model LogicModule {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  description       String?
+  conditions        String   // JSON string
+  conditionOperator String   @default("AND")
+  actions           String   // JSON string
+  priority          Int      @default(10)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([priority])
+  @@map("logic_modules")
+}
+
+// ============================================
+// VACATION MANAGEMENT
+// ============================================
+
+model VacationRequest {
+  id          String   @id @default(cuid())
+  employeeId  String
+  startDate   DateTime
+  endDate     DateTime
+  status      String   @default("PENDING")
+  reason      String?
+  approvedById String?
+  approvedAt  DateTime?
+  rejectionReason String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approvedBy User?    @relation("ApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([employeeId])
+  @@index([startDate, endDate])
+  @@index([status])
+  @@map("vacation_requests")
+}
+
+model VacationBalance {
+  id          String @id @default(cuid())
+  employeeId  String
+  year        Int
+  totalDays   Float
+  usedDays    Float  @default(0)
+  plannedDays Float  @default(0)
+  carriedOver Float  @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, year])
+  @@index([employeeId])
+  @@map("vacation_balances")
+}
