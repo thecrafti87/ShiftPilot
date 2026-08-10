@@ -17,6 +17,7 @@ import {
 } from "@/types";
 import { Employee, ShiftType, Rule, Assignment, VacationRequest } from "@prisma/client";
 import { eachDayOfInterval, isSameDay, isWeekend, format } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 
 interface EmployeeWithRelations extends Employee {
   qualifications: { id: string }[];
@@ -185,9 +186,13 @@ export class Scheduler {
    * Create schedule slots for each day and shift type
    */
   private createSlots(): void {
+    // Iterate days in UTC so each slot date is UTC midnight. This keeps the
+    // stored assignment dates timezone independent and makes weekday/month
+    // checks (here and in the rule engine) resolve to the correct calendar
+    // day regardless of the server timezone.
     const days = eachDayOfInterval({
-      start: this.options.periodStart,
-      end: this.options.periodEnd,
+      start: new UTCDate(this.options.periodStart),
+      end: new UTCDate(this.options.periodEnd),
     });
 
     for (const day of days) {
@@ -211,7 +216,7 @@ export class Scheduler {
       if (this.options.respectFixedAssignments && assignment.isManual) {
         const slot = this.slots.find(
           (s) =>
-            isSameDay(s.date, new Date(assignment.date)) &&
+            isSameDay(s.date, new UTCDate(assignment.date)) &&
             s.shiftType.id === assignment.shiftTypeId
         );
         if (slot) {
@@ -219,7 +224,7 @@ export class Scheduler {
           this.generatedAssignments.push({
             employeeId: assignment.employeeId,
             shiftTypeId: assignment.shiftTypeId,
-            date: new Date(assignment.date),
+            date: new UTCDate(assignment.date),
             isManual: true,
             conflictFlags: [],
           });

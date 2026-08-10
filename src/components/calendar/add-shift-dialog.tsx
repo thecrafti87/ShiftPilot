@@ -22,6 +22,7 @@ import {
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 import { de } from "date-fns/locale";
 
 interface Employee {
@@ -103,7 +104,7 @@ export function AddShiftDialog({
           <DialogHeader>
             <DialogTitle>Schicht zuweisen</DialogTitle>
             <DialogDescription>
-              {format(date, "EEEE, d. MMMM yyyy", { locale: de })}
+              {format(new UTCDate(date), "EEEE, d. MMMM yyyy", { locale: de })}
             </DialogDescription>
           </DialogHeader>
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { generateSchedule } from "@/engine/scheduler";
@@ -39,6 +40,24 @@ export async function POST(request: NextRequest) {
     // If not in simulation mode and successful, save the schedule
     if (!validatedData.simulationMode && result.success) {
       await prisma.$transaction(async (tx) => {
+        // In "new" mode, replace any previously generated plan for the exact
+        // same period. We match periodStart AND periodEnd exactly (not a loose
+        // overlap) because the boundary day is shared between adjacent months
+        // due to UTC normalization, and an overlap check would wrongly delete
+        // the neighbouring month. Manual (fixed) assignments are preserved
+        // because the scheduler re-emits them into result.assignments when
+        // respectFixedAssignments is set. Assignments cascade-delete with their
+        // schedule (see prisma schema onDelete: Cascade).
+        if (validatedData.mode === "new") {
+          await tx.schedule.deleteMany({
+            where: {
+              tenantId: session.tenantId,
+              periodStart: validatedData.periodStart,
+              periodEnd: validatedData.periodEnd,
+            },
+          });
+        }
+
         // Create a new schedule (PUBLISHED so it shows in calendar)
         const schedule = await tx.schedule.create({
           data: {
@@ -49,15 +68,6 @@ export async function POST(request: NextRequest) {
             createdById: session.id,
           },
         });
-
-        // Delete existing assignments for this period if mode is "new"
-        if (validatedData.mode === "new") {
-          await tx.assignment.deleteMany({
-            where: {
-              scheduleId: schedule.id,
-            },
-          });
-        }
 
         // Create new assignments
         if (result.assignments.length > 0) {
@@ -73,6 +83,11 @@ export async function POST(request: NextRequest) {
           });
         }
       });
+
+      // Invalidate cached calendar/dashboard data so the saved plan
+      // is picked up on the next refresh/navigation.
+      revalidatePath("/calendar");
+      revalidatePath("/dashboard");
     }
 
     return NextResponse.json({

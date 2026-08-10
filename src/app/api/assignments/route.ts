@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { startOfMonth, endOfMonth } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 import { z } from "zod";
 
 const createAssignmentSchema = z.object({
@@ -39,9 +41,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Schichttyp nicht gefunden" }, { status: 404 });
     }
 
-    // Find or create a schedule for this period
-    const periodStart = new Date(validatedData.date.getFullYear(), validatedData.date.getMonth(), 1);
-    const periodEnd = new Date(validatedData.date.getFullYear(), validatedData.date.getMonth() + 1, 0);
+    // Find or create a schedule for this period. Compute the month bounds in
+    // UTC so a manually created schedule uses the same timezone-independent
+    // period as the generator (UTC midnight, no day shift).
+    const periodStart = startOfMonth(new UTCDate(validatedData.date));
+    const periodEnd = endOfMonth(new UTCDate(validatedData.date));
 
     let schedule = await prisma.schedule.findFirst({
       where: {

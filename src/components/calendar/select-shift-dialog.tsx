@@ -15,6 +15,7 @@ import {
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 import { de } from "date-fns/locale";
 
 interface Employee {
@@ -94,7 +95,7 @@ export function SelectShiftDialog({
               />
               <span className="font-medium">{employee.name}</span>
               <span className="text-muted-foreground">am</span>
-              <span>{format(date, "EEEE, d. MMMM", { locale: de })}</span>
+              <span>{format(new UTCDate(date), "EEEE, d. MMMM", { locale: de })}</span>
             </div>
           </DialogDescription>
         </DialogHeader>

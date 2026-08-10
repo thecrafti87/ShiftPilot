@@ -5,14 +5,16 @@ import { Badge } from "@/components/ui/badge";
 import { Users, Calendar, Clock, AlertTriangle, CheckCircle2, XCircle, Rocket, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { format } from "date-fns";
+import { format, startOfDay, endOfDay } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 import { de } from "date-fns/locale";
 import { GettingStartedGuide } from "@/components/dashboard/getting-started-guide";
 
 async function getDashboardStats(tenantId: string) {
   const today = new Date();
-  const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-  const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+  // Use the UTC calendar day for "today", matching the UTC-midnight dates
+  // assignments are stored with.
+  const utcToday = new UTCDate();
 
   const [
     totalEmployees,
@@ -40,8 +42,8 @@ async function getDashboardStats(tenantId: string) {
       where: {
         schedule: { tenantId },
         date: {
-          gte: new Date(today.setHours(0, 0, 0, 0)),
-          lt: new Date(today.setHours(23, 59, 59, 999)),
+          gte: startOfDay(utcToday),
+          lte: endOfDay(utcToday),
         },
       },
     }),

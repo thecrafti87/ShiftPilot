@@ -6,14 +6,17 @@ import { Badge } from "@/components/ui/badge";
 import { ChevronLeft, ChevronRight, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, getDay, addMonths, subMonths } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 import { de } from "date-fns/locale";
 import { GenerateScheduleDialog } from "@/components/calendar/generate-schedule-dialog";
 import { CalendarGrid } from "@/components/calendar/calendar-grid";
 import { EmployeeSidebar } from "@/components/calendar/employee-sidebar";
 
 async function getScheduleData(tenantId: string, year: number, month: number) {
-  const start = startOfMonth(new Date(year, month - 1));
-  const end = endOfMonth(new Date(year, month - 1));
+  // Query in UTC so the bounds match the UTC-midnight dates the scheduler
+  // stores, independent of the server timezone.
+  const start = startOfMonth(new UTCDate(year, month - 1, 1));
+  const end = endOfMonth(new UTCDate(year, month - 1, 1));
 
   const [assignments, employees, shiftTypes] = await Promise.all([
     prisma.assignment.findMany({
@@ -58,7 +61,10 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
   const year = params.year ? parseInt(params.year) : now.getFullYear();
   const month = params.month ? parseInt(params.month) : now.getMonth() + 1;
 
-  const currentDate = new Date(year, month - 1);
+  // Use UTC so the generated day cells line up with the UTC-midnight dates the
+  // assignments are stored with, and the month heading/nav resolve correctly
+  // regardless of server timezone.
+  const currentDate = new UTCDate(year, month - 1, 1);
   const prevMonth = subMonths(currentDate, 1);
   const nextMonth = addMonths(currentDate, 1);
 
@@ -185,7 +191,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {new Set(assignments.map((a) => new Date(a.date).toDateString())).size}
+              {new Set(assignments.map((a) => format(new UTCDate(a.date), "yyyy-MM-dd"))).size}
             </div>
           </CardContent>
         </Card>

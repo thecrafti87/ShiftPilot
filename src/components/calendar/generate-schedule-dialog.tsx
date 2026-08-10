@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { toast } from "sonner";
 import { format, addMonths, startOfMonth, endOfMonth } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 import { de } from "date-fns/locale";
 
 interface ShiftType {
@@ -84,8 +85,11 @@ export function GenerateScheduleDialog({
 
     try {
       const [year, month] = periodMonth.split("-").map(Number);
-      const periodStart = startOfMonth(new Date(year, month - 1));
-      const periodEnd = endOfMonth(new Date(year, month - 1));
+      // Build the period at UTC midnight so the stored dates are timezone
+      // independent (e.g. September => 2026-09-01T00:00:00.000Z, not the
+      // local-midnight value that shifts back a day when serialized to UTC).
+      const periodStart = startOfMonth(new UTCDate(year, month - 1, 1));
+      const periodEnd = endOfMonth(new UTCDate(year, month - 1, 1));
 
       const response = await fetch("/api/schedules/generate", {
         method: "POST",
@@ -125,8 +129,11 @@ export function GenerateScheduleDialog({
 
     try {
       const [year, month] = periodMonth.split("-").map(Number);
-      const periodStart = startOfMonth(new Date(year, month - 1));
-      const periodEnd = endOfMonth(new Date(year, month - 1));
+      // Build the period at UTC midnight so the stored dates are timezone
+      // independent (e.g. September => 2026-09-01T00:00:00.000Z, not the
+      // local-midnight value that shifts back a day when serialized to UTC).
+      const periodStart = startOfMonth(new UTCDate(year, month - 1, 1));
+      const periodEnd = endOfMonth(new UTCDate(year, month - 1, 1));
 
       const response = await fetch("/api/schedules/generate", {
         method: "POST",
@@ -147,7 +154,11 @@ export function GenerateScheduleDialog({
 
       toast.success("Dienstplan erfolgreich gespeichert");
       setOpen(false);
-      router.refresh();
+      // Force a full navigation to the generated month so the saved plan is
+      // always shown. router.refresh()/router.push alone do not reliably
+      // bust the client-side router cache when the target month is already
+      // the one being viewed.
+      window.location.assign(`/calendar?year=${year}&month=${month}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Ein Fehler ist aufgetreten");
     } finally {

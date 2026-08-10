@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { format, isSameMonth, isToday, getDay } from "date-fns";
+import { UTCDate } from "@date-fns/utc";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,7 +78,7 @@ export function CalendarGrid({
 
   const shiftGroupsByDate = new Map<string, ShiftGroup[]>();
   for (const assignment of assignments) {
-    const dateKey = format(new Date(assignment.date), "yyyy-MM-dd");
+    const dateKey = format(new UTCDate(assignment.date), "yyyy-MM-dd");
     if (!shiftGroupsByDate.has(dateKey)) {
       shiftGroupsByDate.set(dateKey, []);
     }
@@ -103,10 +104,10 @@ export function CalendarGrid({
   };
 
   const handleDragOver = (e: React.DragEvent, day: Date) => {
-    if (!isAdmin || !isSameMonth(day, currentDate)) return;
+    if (!isAdmin || !isSameMonth(new UTCDate(day), new UTCDate(currentDate))) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
-    setDragOverDate(format(day, "yyyy-MM-dd"));
+    setDragOverDate(format(new UTCDate(day), "yyyy-MM-dd"));
   };
 
   const handleDragLeave = () => {
@@ -117,7 +118,7 @@ export function CalendarGrid({
     e.preventDefault();
     setDragOverDate(null);
 
-    if (!isAdmin || !isSameMonth(day, currentDate)) return;
+    if (!isAdmin || !isSameMonth(new UTCDate(day), new UTCDate(currentDate))) return;
 
     try {
       const data = e.dataTransfer.getData("application/json");
@@ -175,11 +176,15 @@ export function CalendarGrid({
 
         {/* Actual days */}
         {days.map((day) => {
-          const dateKey = format(day, "yyyy-MM-dd");
+          // Treat every calendar cell as a UTC day so the grouping key, day
+          // number and weekday match the UTC-midnight dates assignments are
+          // stored with, regardless of the viewer's timezone.
+          const utcDay = new UTCDate(day);
+          const dateKey = format(utcDay, "yyyy-MM-dd");
           const dayShiftGroups = shiftGroupsByDate.get(dateKey) || [];
-          const isCurrentMonth = isSameMonth(day, currentDate);
-          const isTodayDate = isToday(day);
-          const isWeekendDay = getDay(day) === 0 || getDay(day) === 6;
+          const isCurrentMonth = isSameMonth(utcDay, new UTCDate(currentDate));
+          const isTodayDate = isToday(utcDay);
+          const isWeekendDay = getDay(utcDay) === 0 || getDay(utcDay) === 6;
 
           const isDragOver = dragOverDate === dateKey;
 
@@ -203,7 +208,7 @@ export function CalendarGrid({
                       : ""
                   } ${!isCurrentMonth ? "text-muted-foreground" : ""}`}
                 >
-                  {format(day, "d")}
+                  {format(utcDay, "d")}
                 </span>
                 {isAdmin && isCurrentMonth && (
                   <Button
